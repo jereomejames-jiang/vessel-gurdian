@@ -138,8 +138,14 @@ Boss出场,boss.min_cast_interval,1.5,多招同时到点依次施放的最小间
 技能-解剖剪,skill.scissors.shot_width,0.5,剪刀路径碰撞宽度[数值未给-标旗]
 技能-侧壁钳,skill.forceps.chance,0.15,攻击15%概率回复(设定集3§7扁平化)
 技能-侧壁钳,skill.forceps.heal_percent,0.05,回复最大生命5%
-技能-缝线,skill.suture.interval,5,每5秒牵引一次(设定集3§6)
-技能-缝线,skill.suture.count_base,1,随机视野敌人数=等级+此值(Lv1为2→3→4)
+技能-缝线,skill.suture.interval,5,每5秒在最近敌怪处开圈一次
+技能-缝线,skill.suture.radius_lv1,2.2,Lv1缝合圈半径(世界单位)[数值未给-标旗]
+技能-缝线,skill.suture.radius_lv2,2.8,Lv2缝合圈半径[数值未给-标旗]
+技能-缝线,skill.suture.radius_lv3,3.4,Lv3缝合圈半径[数值未给-标旗]
+技能-缝线,skill.suture.duration,1.4,收线聚怪持续秒[数值未给-标旗]
+技能-缝线,skill.suture.pull_speed,2.4,拉拽速度(单位/秒,按击退抗性衰减)[数值未给-标旗]
+技能-缝线,skill.suture.tick_mult,0.3,每次收线伤害=普攻×此值(共2次)[数值未给-标旗]
+技能-缝线,skill.suture.tick_mult_lv3,0.45,Lv3每次收线伤害倍率[数值未给-标旗]
 技能-止血夹,skill.clamp.radius_base,1.25,击杀区域半径基数
 技能-止血夹,skill.clamp.radius_per_level,0.25,击杀区域半径每级增加
 技能-止血夹,skill.clamp.duration,1,击杀区域持续=等级×1秒(1→2→3s)

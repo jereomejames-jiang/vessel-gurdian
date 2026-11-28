@@ -63,7 +63,9 @@ public class CameraFollow : MonoBehaviour
         TickZoom(Time.deltaTime);
         TickShake(Time.deltaTime);
         transform.position += appliedShake;
-        if (appliedRoll != 0f) transform.rotation = Quaternion.Euler(0f, 0f, appliedRoll);
+        // 无条件写回：timeScale=0 时 TickFollow 提前 return 不再复位旋转，若只在 roll≠0 时写，
+        // 受击瞬间暂停会把画面永久冻歪。
+        transform.rotation = Quaternion.Euler(0f, 0f, appliedRoll);
     }
 
     public void Shake(float magnitude, float duration)
@@ -72,6 +74,14 @@ public class CameraFollow : MonoBehaviour
         shakeMagnitude = magnitude;
         shakeDuration = duration;
         shakeTimer = duration;
+    }
+
+    // 暂停/选卡时收手：下一帧 LateUpdate 的“先减后加”会把残余偏移归零，roll 同步复位。
+    public void StopShake()
+    {
+        shakeTimer = 0f;
+        shakeMagnitude = 0f;
+        shakeDuration = 0f;
     }
 
     void TickShake(float deltaTime)

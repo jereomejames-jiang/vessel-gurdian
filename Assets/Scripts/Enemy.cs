@@ -38,6 +38,10 @@ public class Enemy : MonoBehaviour
     public float contactSlowMult = 0.6f;
     public float contactSlowDuration = 2f;
     
+    // 缝线收线：窗口内替换索敌移动、拉向 pullCenter（保留分离力）；窗口由缝合圈每帧刷新。
+    public Vector2 pullCenter;
+    public float pullSpeed;
+    public float pullUntil;
     // 纤维蛋白网：死亡时创建减速区
     public bool createNetOnDeath;
     public float netRadius = 2.5f;
@@ -136,6 +140,20 @@ public class Enemy : MonoBehaviour
             Vector2 sprayVelocity = sprayDirection.normalized * EffectiveMoveSpeed;
             if (rb != null) rb.MovePosition(rb.position + sprayVelocity * Time.fixedDeltaTime);
             else transform.position += (Vector3)(sprayVelocity * Time.fixedDeltaTime);
+            return;
+        }
+
+        if (Time.time < pullUntil)
+        {
+            Vector2 pos = rb != null ? rb.position : (Vector2)transform.position;
+            Vector2 toCenter = pullCenter - pos;
+            float dist = toCenter.magnitude;
+            Vector2 pullVelocity = dist > 0.05f
+                ? toCenter / dist * pullSpeed * Mathf.Clamp01(1f - knockbackResistance)
+                : Vector2.zero;
+            Vector2 pulled = pullVelocity + ComputeSeparation();
+            if (rb != null) rb.MovePosition(rb.position + pulled * Time.fixedDeltaTime);
+            else transform.position += (Vector3)(pulled * Time.fixedDeltaTime);
             return;
         }
 

@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-public enum CharacterEffectKind { Sector, Beam, Burst, Pool, Projectile, Flash, ScissorsShot, Lightning, SpasmRing }
+public enum CharacterEffectKind { Sector, Beam, Burst, Pool, Projectile, Flash, ScissorsShot, Lightning, SpasmRing, SutureZone }
 
 // Lightweight shared geometry; no per-enemy physics query or temporary material.
 public class CharacterAttackEffect : MonoBehaviour
@@ -40,6 +40,8 @@ public class CharacterAttackEffect : MonoBehaviour
     public bool pixelAmpoule;
     public bool pixelSplash;
     public bool rainDrop;
+    public float pullSpeed;
+    public bool sutureMidTicked;
     public SpriteRenderer trail;
     public float flightTime;
     public float spinAngle;
@@ -394,6 +396,25 @@ public class CharacterAttackEffect : MonoBehaviour
         star.transform.localScale = Vector3.one * (enhanced ? 2.4f : 1.8f);
     }
 
+    // 缝线（重做）：最近敌怪处开圈，圈内敌人拉向中心 + 2 次小范围伤害；圈如系鞋带收线收紧。
+    public static void SutureZone(CharacterCombat owner, Vector3 center, float radius,
+        float duration, float pullSpeed, int tickDamage)
+    {
+        if (owner == null) return;
+        CharacterAttackEffect effect = Create(owner, center, CharacterEffectKind.SutureZone, duration);
+        effect.radius = radius;
+        effect.pullSpeed = pullSpeed;
+        effect.damage = tickDamage;
+        effect.AddSprite();
+        Sprite ring = MonsterSurvivorArtLibrary.LoadVfx("vfx_suture_ring", 32f);
+        if (ring != null) effect.spriteRenderer.sprite = ring;
+        effect.spriteRenderer.color = Color.white;
+        effect.spriteRenderer.sortingOrder = 9;
+        // 64px@ppu32=2 世界；scale=radius 时直径=2*radius。
+        effect.transform.localScale = Vector3.one * radius;
+        SutureLightning(owner, center, false);
+    }
+
     static void SpawnBolt(CharacterCombat owner, Vector3 pos, float height, float life, float phase)
     {
         CharacterAttackEffect bolt = Create(owner, pos, CharacterEffectKind.Lightning, life);
@@ -515,6 +536,36 @@ public class CharacterAttackEffect : MonoBehaviour
             Color c = Color.white;
             c.a = 0.55f * Mathf.Clamp01(elapsed / 0.15f) * (1f - Mathf.Clamp01((elapsed - (lifetime - 0.6f)) / 0.6f));
             spriteRenderer.color = c;
+        }
+        else if (kind == CharacterEffectKind.SutureZone)
+        {
+            source.RefreshTargets();
+            for (int i = 0; i < source.targets.Count; i++)
+            {
+                Enemy enemy = source.targets[i];
+                if (enemy == null || enemy.currentHP <= 0 || enemy.deathPending) continue;
+                if (((Vector2)enemy.transform.position - (Vector2)origin).sqrMagnitude > radius * radius) continue;
+                enemy.pullCenter = origin;
+                enemy.pullSpeed = pullSpeed;
+                enemy.pullUntil = Time.time + 0.15f;
+            }
+            if (!sutureMidTicked && elapsed >= lifetime * 0.5f) { sutureMidTicked = true; DamageArea(false); }
+            float k = Mathf.Clamp01(elapsed / lifetime);
+            transform.localScale = Vector3.one * (radius * Mathf.Lerp(1f, 0.38f, k * k));
+            Color c = Color.white;
+            c.a = Mathf.Clamp01(elapsed / 0.12f);
+            spriteRenderer.color = c;
+            if (elapsed >= lifetime)
+            {
+                DamageArea(false);
+                CharacterAttackEffect star = Create(source, origin, CharacterEffectKind.Lightning, 0.12f);
+                star.impactStar = true;
+                star.AddSprite();
+                star.spriteRenderer.sprite = MonsterSurvivorArtLibrary.LoadVfx("vfx_suture_impact_f0");
+                star.spriteRenderer.color = Color.white;
+                star.spriteRenderer.sortingOrder = 11;
+                star.transform.localScale = Vector3.one * 1.8f;
+            }
         }
         else if (kind == CharacterEffectKind.Burst || kind == CharacterEffectKind.Flash)
         {

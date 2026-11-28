@@ -95,8 +95,9 @@ public static class MonsterSurvivorArtLibrary
 
     static readonly Dictionary<string, SheetSpec> sheetSpecs = new Dictionary<string, SheetSpec>
     {
-        { "character_doctor", new SheetSpec(5, 75, 0.5f) },
-        { "character_doctor_attack", new SheetSpec(5, 75, 0.5f) },
+        // 医生条带已插 2 张拖影中间帧（tools/make_doctor_trail.py），5 姿→7 帧。
+        { "character_doctor", new SheetSpec(7, 75, 0.5f) },
+        { "character_doctor_attack", new SheetSpec(7, 75, 0.5f) },
         { "enemy_ruptured", new SheetSpec(8, 64, 0.5f) },
         { "character_nurse", new SheetSpec(4, 52, 0.5f) },
         { "character_pharmacist", new SheetSpec(4, 33, 0.5f) },
@@ -234,12 +235,13 @@ public static class MonsterSurvivorArtLibrary
     {
         string style = role == CharacterRole.Nurse ? "character_nurse" :
             (role == CharacterRole.Pharmacist ? "character_pharmacist" : "character_doctor");
-        ApplyCharacterFrames(player, style, 2.0f, 5f, true);
+        // 医生 7 帧@7fps、其余 4-5 帧@5fps：循环周期都保持约 1 秒，插帧只改平滑度不改速度。
+        ApplyCharacterFrames(player, style, 2.0f, role == CharacterRole.Doctor ? 7f : 5f, true);
         // 攻击条带目前只有医生出了素材，其余角色 Play("attack") 会静默跳过。
         if (role != CharacterRole.Doctor || player == null) return;
         MonsterSurvivorSpriteAnimator animator = player.GetComponentInChildren<MonsterSurvivorSpriteAnimator>();
         if (animator == null) return;
-        animator.SetClip("attack", LoadFrames("character_doctor_attack"), 12f, false);
+        animator.SetClip("attack", LoadFrames("character_doctor_attack"), 17f, false);
     }
 
     // 根节点缩放决定碰撞体/护盾/轨道的世界尺寸，必须保持旧值以免难度变化；

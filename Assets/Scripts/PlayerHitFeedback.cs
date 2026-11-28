@@ -9,6 +9,7 @@ public class PlayerHitFeedback : MonoBehaviour
     SpriteRenderer selfRenderer;
     Color baseColor;
     CameraFollow cameraFollow;
+    UIManager ui;
     Image vignette;
     float vignetteAlpha;
     // 顿帧状态：用真实时间(unscaledTime)计时，保证 timeScale=0 时也能恢复，绝不卡死。
@@ -22,12 +23,21 @@ public class PlayerHitFeedback : MonoBehaviour
         selfRenderer = GetComponentInChildren<SpriteRenderer>();
         if (selfRenderer != null) baseColor = selfRenderer.color;
         cameraFollow = FindAnyObjectByType<CameraFollow>();
+        ui = FindAnyObjectByType<UIManager>();
         if (stats != null) stats.OnDamaged += HandleDamaged;
         BuildVignette();
     }
 
+    // 暂停/选卡期间不产生也不残留受击反馈——红晕、歪镜头会"吓到病人"。
+    bool FeedbackSuppressed()
+    {
+        if (ui == null) ui = FindAnyObjectByType<UIManager>();
+        return ui != null && (ui.isPausedByMenu || (ui.LevelUpPanel != null && ui.LevelUpPanel.activeInHierarchy));
+    }
+
     void HandleDamaged(int amount)
     {
+        if (FeedbackSuppressed()) return;
         float peak = GameBalance.Get("player.hit_vignette", 0.45f);
         vignetteAlpha = Mathf.Clamp(peak * (0.6f + amount * 0.12f), peak * 0.5f, peak);
         if (cameraFollow != null)
@@ -55,14 +65,29 @@ public class PlayerHitFeedback : MonoBehaviour
 
     void Update()
     {
+        bool suppressed = FeedbackSuppressed();
         // 顿帧恢复走真实时间，即使 timeScale=0 也要执行，避免卡死。
         if (hitStopActive && Time.unscaledTime >= hitStopUntil)
         {
             hitStopActive = false;
-            // 若期间死亡或游戏结束，交由死亡/结算系统继续持有 timeScale=0，不要抢回。
+            // 若期间死亡/游戏结束/暂停/选卡在管 timeScale，交由对应系统持有，不要抢回。
             bool ownedByOther = (stats != null && stats.currentHP <= 0)
-                || (GameManager.Instance != null && GameManager.Instance.gameEnded);
+                || (GameManager.Instance != null && GameManager.Instance.gameEnded)
+                || suppressed;
             if (!ownedByOther) Time.timeScale = resumeScale;
+        }
+
+        if (suppressed)
+        {
+            // 清掉进入暂停/选卡前残留的反馈：晕影归零、镜头收歪、闪烁复位。
+            if (vignetteAlpha > 0f)
+            {
+                vignetteAlpha = 0f;
+                if (vignette != null) { Color c = vignette.color; c.a = 0f; vignette.color = c; }
+            }
+            if (cameraFollow != null) cameraFollow.StopShake();
+            if (selfRenderer != null && selfRenderer.color != baseColor) selfRenderer.color = baseColor;
+            return;
         }
 
         if (Time.timeScale <= 0f) return;

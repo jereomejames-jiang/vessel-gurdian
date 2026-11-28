@@ -336,7 +336,7 @@ public class CharacterCombat : MonoBehaviour
             }
         }
 
-        // 主动·缝线：每 5s 随机攻击视野内 2/3/4 个敌人。
+        // 主动·缝线：每 5s 在最近敌怪处展开缝合圈，聚怪 + 2 次小范围伤害。
         // 进化·吻合钉枪：高速穿透缝合钉，攻击频率进一步加快（替换原主动效果）。
         int suture = GetVesselSkillLevel(UpgradeType.Suture);
         bool staple = GetVesselSkillLevel(UpgradeType.StapleGun) > 0;
@@ -552,22 +552,25 @@ public class CharacterCombat : MonoBehaviour
     public void SutureStrike(int level)
     {
         RefreshTargets();
-        List<Enemy> visible = new List<Enemy>();
         Camera camera = Camera.main;
+        Enemy nearest = null;
+        float best = float.MaxValue;
         for (int i = 0; i < targets.Count; i++)
         {
-            Enemy enemy = targets[i]; if (enemy == null || enemy.currentHP <= 0) continue;
+            Enemy enemy = targets[i]; if (enemy == null || enemy.currentHP <= 0 || enemy.deathPending) continue;
             Vector3 viewport = camera == null ? Vector3.one * 0.5f : camera.WorldToViewportPoint(enemy.transform.position);
-            if (viewport.z > 0f && viewport.x >= 0f && viewport.x <= 1f && viewport.y >= 0f && viewport.y <= 1f) visible.Add(enemy);
+            if (viewport.z <= 0f || viewport.x < 0f || viewport.x > 1f || viewport.y < 0f || viewport.y > 1f) continue;
+            float dist = (enemy.transform.position - transform.position).sqrMagnitude;
+            if (dist < best) { best = dist; nearest = enemy; }
         }
-        int count = Mathf.Min(visible.Count, level + GameBalance.GetInt("skill.suture.count_base", 1));
-        for (int i = 0; i < count; i++)
-        {
-            int swap = Random.Range(i, visible.Count); Enemy temp = visible[i]; visible[i] = visible[swap]; visible[swap] = temp;
-            visible[i].TakeDamage(D(Mathf.Max(1, weapon.bulletDamage)));
-            // R1-03：侧壁钳吸血仅限普攻子弹命中（Bullet.cs），缝线技能路径不触发。
-            CharacterAttackEffect.SutureLightning(this, visible[i].transform.position, level >= 3);
-        }
+        if (nearest == null) return;
+        float radius = GameBalance.Get("skill.suture.radius_lv" + Mathf.Clamp(level, 1, 3), 2.2f);
+        float tickMult = level >= 3
+            ? GameBalance.Get("skill.suture.tick_mult_lv3", 0.45f)
+            : GameBalance.Get("skill.suture.tick_mult", 0.3f);
+        int tickDamage = Mathf.Max(1, Mathf.RoundToInt(D(Mathf.Max(1, weapon.bulletDamage)) * tickMult));
+        CharacterAttackEffect.SutureZone(this, nearest.transform.position, radius,
+            GameBalance.Get("skill.suture.duration", 1.4f), GameBalance.Get("skill.suture.pull_speed", 2.4f), tickDamage);
     }
 
     // 吻合钉枪：向视野内随机敌人发射高速穿透缝合钉。

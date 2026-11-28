@@ -336,6 +336,12 @@ public class UIManager : MonoBehaviour
         glowReveal = 0f;
         if (glowRevealRoutine != null) StopCoroutine(glowRevealRoutine);
         glowRevealRoutine = StartCoroutine(GlowReveal());
+        // 新手引导：每局首次选卡时三卡闪亮 + 跳动箭头轮流指卡 + 底部字幕。
+        if (!tutorialShown)
+        {
+            tutorialShown = true;
+            StartTutorial();
+        }
     }
 
     // 光晕不随卡体 CanvasGroup 淡入，需在卡片落定后再显现，避免淡入期间露出整块金色。
@@ -875,6 +881,301 @@ public class UIManager : MonoBehaviour
         return goldGlowSprite;
     }
 
+    // ================= 新手引导 =================
+    // 每局首次选卡触发；重开局走 LoadScene 重建 UIManager，实例字段天然复位（演示/评审每局可见）。
+    bool tutorialShown;
+    Coroutine tutorialRoutine;
+    readonly Coroutine[] shimmerRoutines = new Coroutine[3];
+    RectTransform tutorialArrow;
+    GameObject tutorialSubtitle;
+    static Sprite tutorialArrowSprite, tutorialBandSprite, tutorialPlateSprite;
+
+    void StartTutorial()
+    {
+        EnsureTutorialArrow();
+        EnsureTutorialSubtitle();
+        for (int i = 0; i < choiceButtons.Length; i++) EnsureCardShimmer(choiceButtons[i], i);
+        if (tutorialRoutine != null) StopCoroutine(tutorialRoutine);
+        tutorialRoutine = StartCoroutine(TutorialMotion());
+    }
+
+    void StopTutorial()
+    {
+        if (tutorialRoutine != null) { StopCoroutine(tutorialRoutine); tutorialRoutine = null; }
+        for (int i = 0; i < shimmerRoutines.Length; i++)
+        {
+            if (shimmerRoutines[i] != null) { StopCoroutine(shimmerRoutines[i]); shimmerRoutines[i] = null; }
+            if (choiceButtons != null && i < choiceButtons.Length && choiceButtons[i] != null)
+            {
+                Transform shimmer = choiceButtons[i].transform.Find("CardShimmer");
+                if (shimmer != null) shimmer.gameObject.SetActive(false);
+            }
+        }
+        if (tutorialArrow != null) tutorialArrow.gameObject.SetActive(false);
+        if (tutorialSubtitle != null) tutorialSubtitle.SetActive(false);
+    }
+
+    // 斜向高光带裁在卡内左右扫过再停顿，三卡错相循环；timeScale=0，全部走 unscaled。
+    void EnsureCardShimmer(Button button, int index)
+    {
+        if (button == null) return;
+        Transform existing = button.transform.Find("CardShimmer");
+        GameObject root = existing == null
+            ? new GameObject("CardShimmer", typeof(RectTransform), typeof(RectMask2D))
+            : existing.gameObject;
+        root.transform.SetParent(button.transform, false);
+        root.transform.SetAsLastSibling();
+        RectTransform rect = (RectTransform)root.transform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = new Vector2(8f, 8f);
+        rect.offsetMax = new Vector2(-8f, -8f);
+        root.SetActive(true);
+
+        Transform bandT = root.transform.Find("ShimmerBand");
+        GameObject band = bandT == null
+            ? new GameObject("ShimmerBand", typeof(RectTransform), typeof(Image))
+            : bandT.gameObject;
+        band.transform.SetParent(root.transform, false);
+        Image image = band.GetComponent<Image>();
+        image.sprite = TutorialBandSprite();
+        image.raycastTarget = false;
+        Color c = image.color; c.a = 0f; image.color = c;
+        RectTransform br = (RectTransform)band.transform;
+        br.anchorMin = br.anchorMax = new Vector2(0.5f, 0.5f);
+        br.pivot = new Vector2(0.5f, 0.5f);
+        br.sizeDelta = new Vector2(190f, 760f);
+        if (shimmerRoutines[index] != null) StopCoroutine(shimmerRoutines[index]);
+        shimmerRoutines[index] = StartCoroutine(CardShimmerMotion(image, br, index));
+    }
+
+    System.Collections.IEnumerator CardShimmerMotion(Image image, RectTransform band, int index)
+    {
+        const float cycle = 1.7f, sweep = 0.95f, peak = 0.55f;
+        float t = index * 0.34f;
+        while (true)
+        {
+            t += Time.unscaledDeltaTime;
+            float p = t % cycle;
+            Color c = new Color(1f, 0.97f, 0.88f, 0f);
+            if (p < sweep)
+            {
+                float k = p / sweep;
+                float eased = k * k * (3f - 2f * k);
+                band.anchoredPosition = new Vector2(Mathf.Lerp(-330f, 330f, eased), 0f);
+                c.a = peak * Mathf.Sin(k * Mathf.PI);
+            }
+            image.color = c;
+            yield return null;
+        }
+    }
+
+    void EnsureTutorialArrow()
+    {
+        if (LevelUpPanel == null) return;
+        Transform existing = LevelUpPanel.transform.Find("TutorialArrow");
+        GameObject arrow = existing == null
+            ? new GameObject("TutorialArrow", typeof(RectTransform), typeof(Image))
+            : existing.gameObject;
+        arrow.transform.SetParent(LevelUpPanel.transform, false);
+        arrow.transform.SetAsLastSibling();
+        Image image = arrow.GetComponent<Image>();
+        image.sprite = TutorialArrowSprite();
+        image.raycastTarget = false;
+        RectTransform rect = (RectTransform)arrow.transform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0f); // 箭尖锚在底边，anchoredPosition.y 即尖端口
+        rect.sizeDelta = new Vector2(90f, 110f); // 18×22 像素图 5 倍放大
+        rect.anchoredPosition = new Vector2(-340f, 300f);
+        tutorialArrow = rect;
+        arrow.SetActive(true);
+    }
+
+    void EnsureTutorialSubtitle()
+    {
+        if (LevelUpPanel == null) return;
+        Transform existing = LevelUpPanel.transform.Find("TutorialSubtitle");
+        GameObject plate = existing == null
+            ? new GameObject("TutorialSubtitle", typeof(RectTransform), typeof(Image))
+            : existing.gameObject;
+        plate.transform.SetParent(LevelUpPanel.transform, false);
+        plate.transform.SetAsLastSibling();
+        Image image = plate.GetComponent<Image>();
+        image.sprite = TutorialPlateSprite();
+        image.raycastTarget = false;
+        RectTransform rect = (RectTransform)plate.transform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = new Vector2(760f, 84f);
+        rect.anchoredPosition = new Vector2(0f, -340f);
+        Text label = plate.GetComponentInChildren<Text>();
+        if (label == null)
+            label = CreateText(plate.transform, "TutorialSubtitleText", "", 36, TextAnchor.MiddleCenter,
+                Vector2.zero, new Vector2(720f, 84f));
+        label.text = "经验值满，点击卡牌选择对应技能";
+        label.color = UITheme.TextPrimary;
+        label.font = displayFont == null ? RuntimeFont.Get() : displayFont;
+        tutorialSubtitle = plate;
+        plate.SetActive(true);
+    }
+
+    // 卡片浮起落定后开始：箭头滑到某卡上方做两次上下跳，然后轮流下一张。
+    System.Collections.IEnumerator TutorialMotion()
+    {
+        yield return new WaitForSecondsRealtime(UIMotion.CardIn + 2f * UIMotion.StaggerStep + 0.15f);
+        if (tutorialArrow == null) yield break;
+        float[] xs = { -340f, 0f, 340f };
+        int current = 0;
+        Vector2 pos = tutorialArrow.anchoredPosition;
+        pos.x = xs[0];
+        tutorialArrow.anchoredPosition = pos;
+        while (true)
+        {
+            int next = (current + 1) % 3;
+            float from = tutorialArrow.anchoredPosition.x;
+            float t = 0f;
+            while (t < 0.16f)
+            {
+                t += Time.unscaledDeltaTime;
+                pos = tutorialArrow.anchoredPosition;
+                pos.x = Mathf.Lerp(from, xs[next], UIMotion.EaseOutCubic(t / 0.16f));
+                tutorialArrow.anchoredPosition = pos;
+                yield return null;
+            }
+            current = next;
+            for (int hop = 0; hop < 2; hop++)
+            {
+                t = 0f;
+                while (t < 0.30f)
+                {
+                    t += Time.unscaledDeltaTime;
+                    float k = t / 0.30f;
+                    pos = tutorialArrow.anchoredPosition;
+                    pos.y = Mathf.Lerp(300f, 252f, k * k); // 加速下坠
+                    tutorialArrow.anchoredPosition = pos;
+                    yield return null;
+                }
+                t = 0f;
+                while (t < 0.24f)
+                {
+                    t += Time.unscaledDeltaTime;
+                    pos = tutorialArrow.anchoredPosition;
+                    pos.y = Mathf.Lerp(252f, 300f, UIMotion.EaseOutQuad(t / 0.24f)); // 缓出回升
+                    tutorialArrow.anchoredPosition = pos;
+                    yield return null;
+                }
+            }
+        }
+    }
+
+    static Sprite TutorialBandSprite()
+    {
+        if (tutorialBandSprite != null) return tutorialBandSprite;
+        int w = 160, h = 640;
+        Texture2D texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Bilinear;
+        Color32[] pixels = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float cx = w * 0.5f + (y - h * 0.5f) * 0.3f; // 斜向条带
+                float d = (x - cx) / (w * 0.13f);
+                float a = Mathf.Exp(-d * d);
+                pixels[y * w + x] = new Color32(255, 248, 225, (byte)(a * 255));
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        tutorialBandSprite = Sprite.Create(texture, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 1f);
+        tutorialBandSprite.name = "TutorialBand";
+        return tutorialBandSprite;
+    }
+
+    static Sprite TutorialArrowSprite()
+    {
+        if (tutorialArrowSprite != null) return tutorialArrowSprite;
+        // 16×20 像素箭头 + 1px 描边余量（18×22），与 16px 技能图标同一套像素语言；
+        // 左上受光、右下压暗，调色板取自 UITheme 暖金系。
+        int w = 18, h = 22, cx = 9;
+        int[] half = new int[20];
+        for (int i = 0; i < 20; i++)
+        {
+            if (i < 8) half[i] = 3;                          // 杆
+            else if (i <= 11) half[i] = i - 4;               // 翼展开 4→7
+            else half[i] = Mathf.Max(1, 18 - i);             // 收尖
+        }
+        bool[] shape = new bool[w * h];
+        for (int i = 0; i < 20; i++)
+        {
+            int y = h - 2 - i; // 形状占 y=1..20，顶行 i=0 在上
+            for (int x = cx - half[i]; x < cx + half[i]; x++)
+                shape[y * w + x] = true;
+        }
+        Color32 ink = new Color32(36, 27, 16, 255);        // InkOnWarm
+        Color32 baseC = new Color32(217, 160, 91, 255);    // WarmAccent
+        Color32 light = new Color32(231, 199, 149, 255);   // WarmSoft
+        Color32 shade = new Color32(184, 127, 63, 255);    // WarmPress
+        Texture2D texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Point;
+        Color32[] pixels = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                if (shape[y * w + x])
+                {
+                    int i = h - 2 - y;
+                    bool leftEdge = x == cx - half[i];
+                    bool rightEdge = x == cx + half[i] - 1;
+                    Color32 c = baseC;
+                    if (i == 0 || leftEdge) c = light;
+                    else if (i == 19 || rightEdge) c = shade;
+                    pixels[y * w + x] = c;
+                }
+                else if (NeighborhoodFilled(shape, w, h, x, y)) pixels[y * w + x] = ink;
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        tutorialArrowSprite = Sprite.Create(texture, new Rect(0, 0, w, h), new Vector2(0.5f, 0f), 1f);
+        tutorialArrowSprite.name = "TutorialArrow";
+        return tutorialArrowSprite;
+    }
+
+    static bool NeighborhoodFilled(bool[] shape, int w, int h, int x, int y)
+    {
+        if (x > 0 && shape[y * w + x - 1]) return true;
+        if (x < w - 1 && shape[y * w + x + 1]) return true;
+        if (y > 0 && shape[(y - 1) * w + x]) return true;
+        if (y < h - 1 && shape[(y + 1) * w + x]) return true;
+        return false;
+    }
+
+    static Sprite TutorialPlateSprite()
+    {
+        if (tutorialPlateSprite != null) return tutorialPlateSprite;
+        int w = 760, h = 84;
+        const float radius = 14f, stroke = 2.5f;
+        Texture2D texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Bilinear;
+        Color32[] pixels = new Color32[w * h];
+        Color32 fill = new Color32(22, 23, 27, 218);
+        Color32 line = new Color32(240, 198, 116, 232);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float qx = Mathf.Abs(x + 0.5f - w * 0.5f) - (w * 0.5f - radius);
+                float qy = Mathf.Abs(y + 0.5f - h * 0.5f) - (h * 0.5f - radius);
+                float dist = Mathf.Sqrt(Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) + Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f))
+                    + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
+                Color32 c = new Color32(0, 0, 0, 0);
+                if (Mathf.Abs(dist) < stroke) c = line;
+                else if (dist < 0f) c = fill;
+                pixels[y * w + x] = c;
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply(false, true);
+        tutorialPlateSprite = Sprite.Create(texture, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 1f);
+        tutorialPlateSprite.name = "TutorialPlate";
+        return tutorialPlateSprite;
+    }
+
     public void AttachOptionIcon(Button button, Sprite sprite, Color accent)
     {
         if (button == null) return;
@@ -955,6 +1256,7 @@ public class UIManager : MonoBehaviour
     {
         StopChoicesMotion();
         StopGoldGlow();
+        StopTutorial();
         if (LevelUpPanel != null) LevelUpPanel.SetActive(false);
         if (!isPausedByMenu && pauseButton != null && (gameManager == null || !gameManager.gameEnded))
             pauseButton.gameObject.SetActive(true);
